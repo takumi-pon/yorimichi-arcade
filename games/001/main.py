@@ -1,56 +1,75 @@
 # title: ONE POSITION
 # author: A-shan
-# desc: One bark, one position, cascading flips. Day 001 of Yorimichi Arcade.
-# version: 2.0
+# desc: One bark, one position, cascading flips and bone collection. Day 001 of Yorimichi Arcade.
+# version: 3.0
 import pyxel as p
 from collections import deque
 from pathlib import Path
 
-BOARDS=[
- ([".##..",".....","#.##.",".####","#.#.."],[]),
- ([".#.#.",".##.#","...##","....#","#.##."],[3,6,15,19]),
- ([".#..#.","....#.","......","#.....","...###","###.#."],[6,8,12,16,22,32,33]),
- ([".##.##.",".##....","...#.##","..####.","...#...",".##.#..","..#.#.."],[5,14,18,28,29,33,35,36,45,47]),
- (["...#..#.","#...#.#.","....###.","#...##..","#.#..#.#","###...#.","#.####..",".##..#.."],[12,14,19,22,23,27,29,31,35,36,40,41,44,48,53])]
-W,H=224,300
+BOARDS=[(['.#.#.', '..##.', '#.##.', '...#.', '#..#.'], {}, (18,)), (['...#.', '#...#', '.....', '....#', '#.##.'], {3: '+', 8: '+', 17: '+', 19: '+'}, (4, 12)), (['..#...', '.....#', '...##.', '.##.#.', '..#...', '#.#...'], {2: '+', 10: 'X', 18: 'X', 26: '+', 27: 'X', 29: 'X', 32: '+'}, (7, 22)), (['...#.#.', '.##..##', '..#.#..', '....##.', '#...#..', '#..#.##', '..#....'], {19: '+', 20: 'A', 24: 'X', 30: '+', 31: 'X', 34: '+', 35: '+', 40: 'X', 42: 'A', 45: 'X'}, (22, 10, 21)), (['.##.##..', '..#..###', '#...#.##', '....#...', '.##.#.#.', '...##...', '..###.#.', '..##....'], {9: 'X', 10: 'X', 14: 'A', 15: 'X', 17: 'B', 18: 'X', 22: 'B', 23: '+', 25: '+', 26: '+', 38: '+', 42: 'A', 46: 'X', 55: '+', 58: '+'}, (47, 60, 29))]
+W,H=224,312
 BLUE,YELLOW,PURPLE,GOLD=0,1,2,3
 PALETTE=[0x6EA9E7,0xFEFA71,0x756172,0xC59305]
-def neighbors(a,n):
-    x,y=a%n,a//n
-    return [ny*n+nx for nx,ny in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)) if 0<=nx<n and 0<=ny<n]
+def neighbors(a,n,diag=False):
+ x,y=a%n,a//n
+ ds=[(-1,-1),(-1,1),(1,-1),(1,1)] if diag else [(0,-1),(0,1),(-1,0),(1,0)]
+ return [ny*n+nx for dx,dy in ds if 0<=(nx:=x+dx)<n and 0<=(ny:=y+dy)<n]
 def parents(w,s,n):
-    prev={s:None};q=deque([s])
-    while q:
-        a=q.popleft()
-        for b in neighbors(a,n):
-            if b not in w and b not in prev:prev[b]=a;q.append(b)
-    return prev
-def route(w,s,g,n):
-    prev=parents(w,s,n)
-    if g not in prev:return None
-    out=[]
-    while g!=s:out.append(g);g=prev[g]
-    return out[::-1]
-def waves(at,n,relays):
-    # Cross-neighbors flip once; marked relay tiles emit the next wave.
-    seen={at,0,n*n-1};front={at};out=[]
-    while front:
-        nxt={b for a in front for b in neighbors(a,n)}-seen
-        if not nxt:break
-        out.append(sorted(nxt));seen|=nxt;front=nxt&relays
-    return out
+ p={s:None};q=deque([s])
+ while q:
+  a=q.popleft()
+  for b in neighbors(a,n):
+   if b not in w and b not in p:p[b]=a;q.append(b)
+ return p
+def route(w,s,g,n,bones=()):
+ bits={b:1<<i for i,b in enumerate(bones)};allbits=(1<<len(bones))-1
+ start=(s,bits.get(s,0));p={start:None};q=deque([start])
+ while q:
+  a,k=q.popleft()
+  if a==g and k==allbits:
+   out=[];cur=(a,k)
+   while cur!=start:out.append(cur[0]);cur=p[cur]
+   return out[::-1]
+  for b in neighbors(a,n):
+   if b in w or (b==g and (k|bits.get(b,0))!=allbits):continue
+   nxt=(b,k|bits.get(b,0))
+   if nxt not in p:p[nxt]=(a,k);q.append(nxt)
+ return None
+def waves(at,n,rel):
+ seen={at,0,n*n-1};front=[at];out=[]
+ while front:
+  nxt=set()
+  for a in front:
+   t=rel.get(a,'+') if a!=at else '+'
+   nxt.update(neighbors(a,n,t=='X'))
+   if t in ('A','B'):nxt.update(b for b,v in rel.items() if v==t and a!=b)
+  nxt-=seen
+  if not nxt:break
+  out.append(sorted(nxt));seen|=nxt;front=[b for b in nxt if b in rel]
+ return out
+def options(n,w,rel,bones):
+ ans=[]
+ for a in parents(w,0,n):
+  if a==0:continue
+  wa=waves(a,n,rel);post=w^{b for f in wa for b in f}
+  dest=route(post,a,n*n-1,n,bones)
+  if dest is not None:ans.append((a,len(route(w,0,a,n))+len(dest),len(wa),sum(map(len,wa))))
+ return ans
+
 def load_board(stage):
-    rows,relay=BOARDS[stage];n=len(rows)
-    return n,{i for i,c in enumerate(''.join(rows)) if c=='#'},set(relay)
+    rows,relay,bones=BOARDS[stage]
+    return len(rows),{i for i,c in enumerate(''.join(rows)) if c=='#'},dict(relay),set(bones)
 def solve(stage):
-    n,w,rel=load_board(stage);g=n*n-1
-    before=parents(w,0,n);assert g not in before
-    return [a for a in before if a!=0 and route(w^{b for wave in waves(a,n,rel) for b in wave},a,g,n) is not None]
+    n,w,rel,bones=load_board(stage)
+    return options(n,w,rel,sorted(bones))
 def verify():
     for stage in range(len(BOARDS)):
-        ans=solve(stage);assert len(ans)==1,(stage,ans)
-        n,w,rel=load_board(stage)
-        if stage:assert len(waves(ans[0],n,rel))>=stage+1
+        n,w,rel,bones=load_board(stage)
+        assert n*n-1 not in parents(w,0,n)
+        ans=solve(stage)
+        assert ans and all(x[1]>0 for x in ans)
+        assert not ({0,n*n-1}&bones)
+        assert all(list(rel.values()).count(t)==2 for t in ('A','B') if t in rel.values())
 
 TEXT={
  'tag':('ワンと鳴く位置を選べ','ONE BARK. ONE PLACE.'),
@@ -82,6 +101,8 @@ TEXT={
  'total':('合計挑戦','TOTAL TRIES'),
 }
 
+TEXT.update({'bone_rule': ['ワンのあと骨を全部集める', 'COLLECT ALL BONES AFTER WAN'], 'collect': ['骨を集めてゴールへ', 'COLLECT BONES AND REACH GOAL'], 'step': ['歩数', 'STEPS'], 'best': ['最短', 'BEST'], 'wrong': ['骨かゴールに届かない！', 'BONE OR GOAL UNREACHABLE!'], 'legend1': ['+ は上下左右に連鎖', '+ = CROSS RELAY'], 'legend2': ['+ 十字 / X 斜め', '+ CROSS / X DIAGONAL'], 'legend3': ['+ 十字 / X 斜め / A B 転送', '+ CROSS / X DIAG / A B LINK'], 'select': ['通れるマスをひとつ選ぶ', 'TAP ONE REACHABLE TILE']})
+
 DOG=[
 "......PP....",".....PGGP...",".....PGGPP..","..P..PGGGGP.",".P.PPGGPGGPP",
 ".PGGGGGGGGP.","..PGYGGGGGP.","..PGGGGGGP..","...PPGPGPP..","...P.P.P.P..","...P.P.P.P.."]
@@ -107,12 +128,13 @@ class Game:
         p.rect(x+2,y+2,w,h,PURPLE);p.rect(x,y,w,h,fill);p.rectb(x,y,w,h,ink)
         self.put(x+w//2,y+(h-(11 if self.lang==0 else 6))//2,s,ink,True)
     def reset(self):
-        self.n,self.walls,self.relays=load_board(self.stage)
+        self.n,self.walls,self.relays,self.bones=load_board(self.stage)
+        self.best=min(a[1] for a in solve(self.stage));self.collected=set();self.steps=0;self.stars=0
         self.available=set(parents(self.walls,0,self.n))-{0}
         self.pos=0;self.selected=None;self.phase="select";self.face=1
         self.path=deque();self.pending=deque();self.changed=set();self.wave=0
         self.tick=0;self.notice=0;self.last=set();self.cell=min(30,160//self.n)
-        self.left=(W-self.cell*self.n)//2;self.top=64
+        self.left=(W-self.cell*self.n)//2;self.top=61
     def advance(self):
         if self.phase!="done":return
         self.total+=self.tries
@@ -129,7 +151,8 @@ class Game:
         if self.path:
             nxt=self.path.popleft()
             if nxt%self.n!=self.pos%self.n:self.face=1 if nxt%self.n>self.pos%self.n else -1
-            self.pos=nxt
+            self.pos=nxt;self.steps+=1
+            if self.phase=="running" and nxt in self.bones:self.collected.add(nxt)
     def simulate(self):
         if self.notice:self.notice-=1
         if self.tick:self.tick-=1;return
@@ -144,16 +167,21 @@ class Game:
                 self.walls^=self.last;self.wave+=1;self.tick=12
             else:
                 self.last=set()
-                after=route(self.walls,self.pos,self.n*self.n-1,self.n)
+                after=route(self.walls,self.pos,self.n*self.n-1,self.n,sorted(self.bones))
                 if after is None:self.phase="wrong"
-                else:self.path=deque(after);self.phase="running"
+                else:
+                    if self.pos in self.bones:self.collected.add(self.pos)
+                    self.path=deque(after);self.phase="running"
         elif self.phase=="running":
             if self.path:self.move_one();self.tick=3
-            else:self.phase="done"
+            else:
+                assert self.collected==self.bones and self.pos==self.n*self.n-1
+                self.stars=3 if self.steps==self.best else 2 if self.steps<=self.best+4 else 1
+                self.phase="done"
     def click(self,x,y):
         if 177<=x<218 and 10<=y<34:self.lang=1-self.lang;return
-        if 12<=x<100 and 268<=y<292:self.reset();return
-        if 110<=x<212 and 268<=y<292:
+        if 12<=x<100 and 280<=y<304:self.reset();return
+        if 110<=x<212 and 280<=y<304:
             if self.phase=="done":self.advance()
             elif self.phase=="wrong":self.reset()
             return
@@ -186,35 +214,47 @@ class Game:
                 p.line(x+z+2,y+z+2,x+c-z-2,y+z+2,BLUE)
             else:
                 p.rect(x+1,y+1,c-2,c-2,YELLOW)
-                if a in self.available and self.phase=="select":p.pset(x+c//2,y+c//2,GOLD)
+                if a in self.available and self.phase=="select":p.rectb(x+2,y+2,c-4,c-4,GOLD)
             if a==0 or a==self.n*self.n-1:
                 p.rectb(x+2,y+2,c-4,c-4,GOLD);p.text(x+3,y+3,"S" if a==0 else "G",PURPLE)
             if a in self.relays:
-                cx=x+c//2;cy=y+c//2;r=max(3,c//5)
-                p.line(cx-r,cy,cx,cy-r,GOLD);p.line(cx,cy-r,cx+r,cy,GOLD)
-                p.line(cx+r,cy,cx,cy+r,GOLD);p.line(cx,cy+r,cx-r,cy,GOLD)
-                p.pset(cx,cy,GOLD)
+                cx=x+c//2;cy=y+c//2;r=max(3,c//5);t=self.relays[a]
+                # Purple badge and yellow symbol have strong contrast on every tile.
+                p.rect(cx-r-2,cy-r-2,2*r+5,2*r+5,PURPLE)
+                if t=='+':
+                    p.line(cx-r,cy,cx+r,cy,YELLOW);p.line(cx,cy-r,cx,cy+r,YELLOW)
+                elif t=='X':
+                    p.line(cx-r,cy-r,cx+r,cy+r,YELLOW);p.line(cx-r,cy+r,cx+r,cy-r,YELLOW)
+                else:
+                    p.rectb(cx-r-1,cy-r-1,2*r+3,2*r+3,YELLOW)
+                    p.text(cx-2,cy-3,t,YELLOW)
+            if a in self.bones and a not in self.collected:
+                cx=x+c//2;cy=y+c//2
+                p.rect(cx-5,cy-4,11,9,PURPLE)
+                p.rect(cx-3,cy-1,7,3,YELLOW)
+                for dx in (-3,3):
+                    for dy in (-2,2):p.circ(cx+dx,cy+dy,1,YELLOW)
             if a==self.selected:p.rectb(x+1,y+1,c-2,c-2,GOLD)
             if a in self.last:p.rectb(x+2,y+2,c-4,c-4,BLUE if self.tick%4<2 else GOLD)
         c=self.cell;x=self.left+self.pos%self.n*c;y=self.top+self.pos//self.n*c
         scale=2 if c>=28 else 1
         dog(x+(c-12*scale)//2,y+(c-11*scale)//2,scale,self.face)
         if self.phase=="select":
-            s1=self.tr("blocked" if self.notice else "select");s2=self.tr("rule" if self.relays else "basic")
+            s1=self.tr("blocked" if self.notice else "select");s2=self.tr("bone_rule")
         elif self.phase=="walking":s1=self.tr("walking");s2=self.tr("auto")
         elif self.phase in ("bark","chain"):s1=self.tr("bark")+" "+self.tr("chain")+" "+str(self.wave);s2=self.tr("once")
-        elif self.phase=="running":s1=self.tr("running");s2=self.tr("count")+" "+str(len(self.changed))
+        elif self.phase=="running":s1=self.tr("running");s2=self.tr("collect")
         elif self.phase=="wrong":s1=self.tr("wrong");s2=self.tr("retry")
         else:
             s1=self.tr("all" if self.stage==len(BOARDS)-1 else "clear")
-            s2=self.tr("total")+" "+str(self.total+self.tries) if self.stage==len(BOARDS)-1 else self.tr("found")
-        self.put(W//2,225,s1,center=True);self.put(W//2,239,s2,center=True)
-        if self.relays:
-            self.put(12,253,self.tr("relay"))
-        else:self.put(12,253,self.tr("auto"))
-        self.put(194,253,self.tr("try")+" "+str(self.tries),center=True)
-        self.label(12,268,88,24,self.tr("reset"))
-        if self.phase=="done":self.label(110,268,102,24,self.tr("replay" if self.stage==len(BOARDS)-1 else "next"),GOLD,YELLOW)
-        else:self.label(110,268,102,24,self.tr("ready" if self.phase=="select" else "again" if self.phase=="wrong" else "wait"),BLUE,PURPLE)
+            s2=self.tr("step")+" "+str(self.steps)+" / "+self.tr("best")+" "+str(self.best)+"  "+("*"*self.stars)
+        p.rect(12,224,200,11,PURPLE)
+        p.text(17,227,"BONE %d/%d   STEP %02d   TRY %d"%(len(self.collected),len(self.bones),self.steps,self.tries),YELLOW)
+        self.put(W//2,237,s1,center=True);self.put(W//2,249,s2,center=True)
+        if self.phase=="select":
+            self.put(W//2,260,self.tr("legend"+str(min(self.stage,3)) if self.relays else "basic"),center=True)
+        self.label(12,280,88,24,self.tr("reset"))
+        if self.phase=="done":self.label(110,280,102,24,self.tr("replay" if self.stage==len(BOARDS)-1 else "next"),GOLD,YELLOW)
+        else:self.label(110,280,102,24,self.tr("ready" if self.phase=="select" else "again" if self.phase=="wrong" else "wait"),BLUE,PURPLE)
 
 if __name__=="__main__":Game()
