@@ -27,6 +27,7 @@ footer{text-align:center;font-size:11px;line-height:1.5}footer a{font-size:12px;
 @media(min-width:550px){.shell{padding-top:24px;gap:15px}.rule{padding:12px}.rule p{font-size:14px}.tag{font-size:14px}.hero{padding:15px}}
 @media(prefers-reduced-motion:no-preference){.start:active,button:active{transform:translate(2px,2px);box-shadow:1px 1px var(--ink)}}
 </style>
+<script async src="../../analytics.js"></script>
 </head>
 <body><main class="shell">
 <header><span>YORIMICHI ARCADE / DAY 001</span><div aria-label="Language"><button id="jp" aria-pressed="true" type="button">JP</button> <button id="en" aria-pressed="false" type="button">EN</button></div></header>
@@ -37,7 +38,7 @@ footer{text-align:center;font-size:11px;line-height:1.5}footer a{font-size:12px;
 <section class="rule"><span class="num">3</span><div><strong data-ja="特殊マスで反転が連鎖！" data-en="Special tiles trigger a chain!">特殊マスで反転が連鎖！</strong><p data-ja="特殊マスが反転すると、さらに別のマスも反転。各マスは1回だけ。" data-en="Flipping a relay tile spreads the flip to other tiles. Each tile flips at most once.">特殊マスが反転すると、さらに別のマスも反転。各マスは1回だけ。</p><div class="relay"><span class="glyph" data-ja="+ 十字" data-en="+ Cross">+ 十字</span><span class="glyph" data-ja="× 斜め" data-en="× Diagonal">× 斜め</span><span class="glyph" data-ja="A ↔ A / B ↔ B 遠隔" data-en="A ↔ A / B ↔ B Links">A ↔ A / B ↔ B 遠隔</span></div></div></section>
 <section class="rule"><span class="num">4</span><div><strong data-ja="骨を全部集めてゴールへ" data-en="Collect all bones and reach the goal">骨を全部集めてゴールへ</strong><p data-ja="吠えた後は犬におまかせ。全5面、最短歩数なら星3つ！失敗してもやり直せる。" data-en="After the bark, the dog collects bones automatically. Five stages; shortest route earns three stars. Try again anytime.">吠えた後は犬におまかせ。全5面、最短歩数なら星3つ！失敗してもやり直せる。</p></div></section>
 <a class="start" id="start" href="./play.html" data-ja="▶ ゲームスタート" data-en="▶ START GAME">▶ ゲームスタート</a>
-<footer><span data-ja="ゲーム内のJP / ENで表示言語を変更できるよ。" data-en="Use JP / EN inside the game to change its language.">ゲーム内のJP / ENで表示言語を変更できるよ。</span><br><a href="../../" data-ja="作品一覧に戻る" data-en="Back to arcade">作品一覧に戻る</a></footer>
+<footer><span data-ja="ゲーム内のJP / ENで表示言語を変更できるよ。" data-en="Use JP / EN inside the game to change its language.">ゲーム内のJP / ENで表示言語を変更できるよ。</span><br><a href="../../" data-ja="作品一覧に戻る" data-en="Back to arcade">作品一覧に戻る</a><br><span data-ja="アクセス数・ゲーム開始状況の把握にCookieを使わないUmamiを利用しています。" data-en="We use cookieless Umami analytics to measure visits and game activity.">アクセス数・ゲーム開始状況の把握にCookieを使わないUmamiを利用しています。</span> <a href="https://umami.is/privacy-faq" rel="noopener noreferrer" data-ja="詳細" data-en="Privacy details">詳細</a></footer>
 </main><script>
 const setLanguage=(lang)=>{document.documentElement.lang=lang;document.title=lang==='ja'?'ONE POSITION | 遊び方':'ONE POSITION | How to play';document.querySelectorAll('[data-ja][data-en]').forEach(el=>el.textContent=el.dataset[lang]);document.getElementById('jp').setAttribute('aria-pressed',String(lang==='ja'));document.getElementById('en').setAttribute('aria-pressed',String(lang==='en'))};
 document.getElementById('jp').addEventListener('click',()=>setLanguage('ja'));document.getElementById('en').addEventListener('click',()=>setLanguage('en'));
