@@ -1,64 +1,80 @@
 # title: SECOND WIND
 # author: A-shan
 # desc: Your first flight leaves wind. Your second must ride it.
-# version: 0.2
+# version: 0.3
 import pyxel as p
 from pathlib import Path
 from functools import lru_cache
-import sys
+import sys, random
 
 W,H=224,312
 INK,SKY,CLOUD,SUN,TEAL,ROCK,WHITE,GOLD=range(8)
 PALETTE=[0x383F4A,0xEE0D7E,0xA1A5C1,0xD1EE78,0xA1A5C1,0x383F4A,0xA1A5C1,0xD1EE78]
-# columns, starting altitude, summit altitude, stamina, blocked cells
+# columns, starting altitude, goal altitude, stamina, blocked cells, ring, required flags
+# Flags: 1 = own wind, 2 = natural thermal, 4 = ring (second flight).
 STAGES=[
- (7,1,5,2,set()),
- (9,2,6,2,{(2,3),(3,2),(4,5),(5,3),(6,4),(7,5)}),
- (8,1,6,2,{(2,2),(4,4),(5,2),(6,5)}),
+ (7,1,5,2,set(),None,0),
+ (9,2,6,2,{(2,3),(3,2),(4,5),(5,3),(6,4),(7,5)},None,0),
+ (8,1,6,2,{(2,2),(4,4),(5,2),(6,4)},None,0),
+ (8,1,2,2,{(2,0),(3,2),(6,1)},(4,5),5),
+ (9,1,6,2,{(2,2),(4,4),(6,4),(7,5)},None,3),
+]
+THERMALS=[
+ [()], [()], [()],
+ [((2,1),(3,4)),((1,2),(3,1)),((2,3),(4,3)),((1,2),(3,4))],
+ [((2,1),(3,4)),((2,4),(3,1)),((1,2),(3,4)),((1,2),(2,4))],
 ]
 ACTIONS=(1,0,-1)
-def move(stage, x,y,e,a,wind):
- n,start,goal,energy,blocks=stage
+def lift(x,y,a,wind,thermal):
+ if a!=1 or wind is None:return 0
+ if x>0 and wind[x]==y:return 1
+ if (x,y) in thermal:return 2
+ return 0
+def move(stage,x,y,e,a,wind,thermal=()):
+ n,start,goal,energy,blocks,ring,required=stage
  if x>=n-1:return None
- boost=a==1 and x>0 and wind is not None and wind[x]==y
- yy=y+(2 if boost else a)
- ee=e-(1 if a==1 and not boost else 0)
+ kind=lift(x,y,a,wind,thermal)
+ yy=y+(2 if kind else a)
+ ee=e-(1 if a==1 and not kind else 0)
  if not 0<=yy<=6 or ee<0 or (x+1,yy) in blocks:return None
- if boost and (x+1,y+1) in blocks:return None
- return x+1,yy,ee
+ if kind and (x+1,y+1) in blocks:return None
+ return x+1,yy,ee,kind
 def first_routes(stage):
- n,s,g,e,_=stage
- def rec(x,y,e,path):
+ n,s,g,e,_,_,_=stage
+ def rec(x,y,e,path,actions):
   if x==n-1:
-   yield path;return
+   yield path,actions;return
   for a in ACTIONS:
    m=move(stage,x,y,e,a,None)
-   if m:yield from rec(*m,path+(m[1],))
- yield from rec(0,s,e,(s,))
-def solution(stage,wind):
- n,s,g,e,_=stage
+   if m:yield from rec(*m[:3],path+(m[1],),actions+(a,))
+ yield from rec(0,s,e,(s,),())
+def solution(stage,wind,thermal):
+ n,s,g,e,_,ring,required=stage
  @lru_cache(None)
- def rec(x,y,e):
-  if x==n-1:return () if y==g else None
+ def rec(x,y,e,seen):
+  if x==n-1:return () if y==g and seen&required==required else None
   for a in ACTIONS:
-   m=move(stage,x,y,e,a,wind)
+   m=move(stage,x,y,e,a,wind,thermal)
    if m:
-    ans=rec(*m)
+    xx,yy,ee,kind=m
+    ans=rec(xx,yy,ee,seen|kind|(4 if (xx,yy)==ring else 0))
     if ans is not None:return (a,)+ans
   return None
- return rec(0,s,e)
+ return rec(0,s,e,0)
 def verify():
  for i,stage in enumerate(STAGES):
-  routes=list(first_routes(stage)); good=[(r,solution(stage,r)) for r in routes if solution(stage,r) is not None]
-  assert len(good)>1 and solution(stage,None) is None
-  print(i+1,"first routes",len(routes),"winning",len(good),"example",good[0])
+  routes=list(first_routes(stage))
+  for thermal in THERMALS[i]:
+   good=[(a,solution(stage,w,thermal)) for w,a in routes if solution(stage,w,thermal) is not None]
+   assert len(good)>1 and solution(stage,None,()) is None
+   print(i+1,thermal,"first routes",len(routes),"winning",len(good),"example",good[0])
 class Game:
  def __init__(self):
   p.init(W,H,title="SECOND WIND",fps=30,display_scale=2)
   p.colors[:]=PALETTE*2
   p.mouse(False)
   self.font=p.Font(str(Path(__file__).with_name("jp.bdf")))
-  self.jp=True;self.level=0;self.screen="help";self.wind=None
+  self.jp=True;self.level=0;self.screen="help";self.wind=None;self.thermal=()
   self.reset(1);self.screen="help";p.run(self.update,self.draw)
  def say(self,x,y,s,c=WHITE):
   p.text(x,y,s,c,self.font)
@@ -68,19 +84,25 @@ class Game:
   self.say((W-self.font.text_width(s))//2,y,s,c)
  def reset(self,phase):
   self.phase=phase;self.x=0;self.y=STAGES[self.level][1];self.e=STAGES[self.level][3]
-  self.path=[self.y];self.screen="game";self.error=0;self.boosts=0
-  if phase==1:self.wind=None
+  self.path=[self.y];self.screen="game";self.error=0;self.boosts=0;self.seen=0;self.fx=0;self.fxkind=0
+  if phase==1:
+   self.wind=None
+   choices=THERMALS[self.level]
+   options=[x for x in choices if x!=self.thermal] or choices
+   self.thermal=random.choice(options)
  def press(self,x,y,w,h):
   return p.btnp(p.MOUSE_BUTTON_LEFT) and x<=p.mouse_x<x+w and y<=p.mouse_y<y+h
  def act(self,a):
   st=STAGES[self.level];x,y,e=self.x,self.y,self.e
-  m=move(st,x,y,e,a,self.wind if self.phase==2 else None)
+  m=move(st,x,y,e,a,self.wind if self.phase==2 else None,self.thermal)
   if m is None:self.error=25;return
-  if a==1 and self.phase==2 and x>0 and self.wind[x]==y:self.boosts+=1
-  self.x,self.y,self.e=m;self.path.append(self.y)
+  self.x,self.y,self.e,kind=m;self.path.append(self.y)
+  if kind:
+   self.boosts+=1;self.fx=24;self.fxkind=kind
+  if self.phase==2:self.seen|=kind|(4 if (self.x,self.y)==st[5] else 0)
   if self.x==st[0]-1:
    if self.phase==1:self.wind=tuple(self.path);self.screen="ready"
-   elif self.y==st[2]:self.screen="win"
+   elif self.y==st[2] and self.seen&st[6]==st[6]:self.screen="win"
    else:self.screen="fail"
  def update(self):
   if self.press(176,7,40,20) or p.btnp(p.KEY_L):self.jp=not self.jp;return
@@ -102,6 +124,7 @@ class Game:
   if self.press(87,290,77,18):self.reset(1);return
   if self.press(166,290,51,18):self.screen="help";return
   if self.error:self.error-=1
+  if self.fx:self.fx-=1
   if self.press(8,252,65,30) or p.btnp(p.KEY_UP) or p.btnp(p.KEY_W):self.act(1)
   elif self.press(79,252,65,30) or p.btnp(p.KEY_RIGHT) or p.btnp(p.KEY_D):self.act(0)
   elif self.press(150,252,65,30) or p.btnp(p.KEY_DOWN) or p.btnp(p.KEY_S):self.act(-1)
@@ -164,12 +187,14 @@ class Game:
   p.rect(0,0,W,41,INK);p.rect(0,40,W,2,SUN)
   self.say(8,8,"SECOND WIND",SUN)
   self.button(176,7,40,20,"EN" if self.jp else "JP")
-  self.say(8,25,self.label("二度目の風","THE SECOND FLIGHT"),WHITE)
+  stage_names=[("風のはじまり","FIRST BREEZE"),("岩の回廊","ROCK CORRIDOR"),("峰を越えて","OVER THE RIDGE"),("上昇と下降","RISE AND DIVE"),("風を読む","READ THE WIND")]
+  j,en=stage_names[self.level]
+  self.say(8,25,self.label(j,en),WHITE)
   p.rect(0,237,W,H-237,INK);p.line(0,237,W-1,237,SUN)
  def coords(self,x,y):
   return 20+round(x*184/(STAGES[self.level][0]-1)),217-21*y
  def draw_board(self):
-  n,s,g,e,blocks=STAGES[self.level]
+  n,s,g,e,blocks,ring,required=STAGES[self.level]
   for x in range(n):
    for y in range(7):
     xx,yy=self.coords(x,y)
@@ -177,6 +202,15 @@ class Game:
   xx,yy=self.coords(n-1,g);p.rectb(xx-6,yy-6,13,13,GOLD);p.line(xx,yy-12,xx,yy-3,WHITE);p.tri(xx,yy-12,xx+8,yy-10,xx,yy-8,SUN)
   for x,y in blocks:
    xx,yy=self.coords(x,y);p.rect(xx-7,yy-7,15,15,ROCK);p.rectb(xx-7,yy-7,15,15,CLOUD);p.tri(xx-5,yy+4,xx-1,yy-5,xx+5,yy+4,CLOUD);p.line(xx-1,yy-4,xx+1,yy+3,INK)
+  if ring:
+   rx,ry=self.coords(*ring);p.circb(rx,ry,9,SUN);p.circb(rx,ry,6,INK)
+   if self.seen&4:p.circ(rx,ry,3,SUN)
+  for tx,ty in self.thermal:
+   xx,yy=self.coords(tx,ty);off=(p.frame_count//5)%3
+   p.rectb(xx-8,yy-8,17,17,INK);p.circb(xx,yy,8,CLOUD)
+   for k in range(2):
+    dy=yy+2-k*5-off
+    p.line(xx-4,dy+3,xx,dy-1,SUN);p.line(xx,dy-1,xx+4,dy+3,SUN)
   if self.wind:
    for x,y in enumerate(self.wind):
     xx,yy=self.coords(x,y);p.circb(xx,yy,5,GOLD)
@@ -187,27 +221,45 @@ class Game:
    xx,yy=self.coords(x,y)
    if x>0:
     a,b=self.coords(x-1,self.path[x-1]);p.line(a,b,xx,yy,INK if self.phase==2 else GOLD)
-  xx,yy=self.coords(self.x,self.y);self.hawk(xx,yy)
-  self.say(8,46,self.label("第","STAGE ")+str(self.level+1)+"/3",INK)
+  xx,yy=self.coords(self.x,self.y)
+  if self.screen=="game" and self.phase==2:
+   kind=lift(self.x,self.y,1,self.wind,self.thermal)
+   target=move(STAGES[self.level],self.x,self.y,self.e,1,self.wind,self.thermal)
+   if kind and target:
+    gx,gy=self.coords(target[0],target[1]);rad=7+(p.frame_count//5)%3
+    p.circb(gx,gy,rad,SUN);p.circb(gx,gy,rad+2,INK)
+    p.line(gx-4,gy+2,gx,gy-2,SUN);p.line(gx,gy-2,gx+4,gy+2,SUN)
+   if self.fx:
+    for k in range(5):
+     t=(24-self.fx)*2+k*4
+     px=xx-6-k*3;py=yy+6+t%26
+     p.line(px,py,px+3,py-7,SUN if self.fxkind==1 else CLOUD)
+    self.say(min(W-24,xx+8),max(88,yy-18),"+2",SUN)
+  self.hawk(xx,yy)
+  self.say(8,46,self.label("第","STAGE ")+str(self.level+1)+"/5",INK)
   self.say(8,60,self.label("一度目 風を残す","1ST  LEAVE WIND") if self.phase==1 else self.label("二度目 風に乗る","2ND  RIDE WIND"),INK)
   self.say(8,73,self.label("羽力 ","FLAPS ")+str(self.e),INK)
-  if self.phase==2 and self.x>0 and self.wind[self.x]==self.y:self.say(114,73,self.label("上昇気流 +2","UPDRAFT +2"),INK)
+  kind=lift(self.x,self.y,1,self.wind if self.phase==2 else None,self.thermal)
+  if kind:self.say(108,73,self.label("自分の風 +2","OWN WIND +2") if kind==1 else self.label("自然の風 +2","THERMAL +2"),INK)
   if self.error:self.center(240,self.label("そこへは進めない","THAT MOVE IS BLOCKED"),SUN)
-  else:self.center(240,self.label("残る風を使い頂上へ","REACH THE SUMMIT ON FLIGHT 2"),WHITE)
+  elif self.level==3:self.center(240,self.label("輪を通り下降せよ","PASS RING, THEN DIVE") if not self.seen&4 else self.label("輪 OK 旗へ下降","RING OK: DIVE TO FLAG"),WHITE)
+  elif self.level==4:self.center(240,self.label("自分"+("OK" if self.seen&1 else "・・")+" 自然"+("OK" if self.seen&2 else "・・"),"OWN "+("OK" if self.seen&1 else "--")+"  NATURAL "+("OK" if self.seen&2 else "--")),WHITE)
+  else:self.center(240,self.label("二度目で旗へ","REACH THE FLAG ON FLIGHT 2"),WHITE)
  def draw(self):
   self.backdrop()
   if self.screen=="help":
    self.hawk(112,95);p.rect(10,112,204,126,INK)
-   lines=[self.label("一度目の飛行で風を残そう。","FIRST, LEAVE A WIND TRAIL."),
-          self.label("二度目に同じ位置へ来ると","ON THE SECOND FLIGHT,"),
-          self.label("上昇気流で二段上がれる。","FLAP ON YOUR TRAIL FOR +2."),
+   lines=[self.label("一度目で風を残す。","FIRST, LEAVE A WIND TRAIL."),
+          self.label("二度目は風の上で上昇 +2","FLAP ON YOUR TRAIL FOR +2."),
           self.label("羽力は二回。滑空は無料。","TWO FLAPS. GLIDE IS FREE."),
-          self.label("岩を避けて頂上に着こう！","AVOID ROCKS. REACH THE FLAG.")]
-   for i,line in enumerate(lines):self.center(122+i*19,line)
+          self.label("自然の風も二度目で +2","THERMALS ALSO GIVE +2."),
+          self.label("四面は輪から下降。","STAGE 4: RING, THEN DIVE."),
+          self.label("五面は両方の風を使う。","STAGE 5: USE BOTH WINDS.")]
+   for i,line in enumerate(lines):self.center(119+i*18,line)
    self.button(24,254,176,34,self.label("飛び立つ","TAKE FLIGHT"));return
   self.draw_board()
   if self.screen=="game":
-   boost=self.phase==2 and self.x>0 and self.wind[self.x]==self.y
+   boost=bool(lift(self.x,self.y,1,self.wind if self.phase==2 else None,self.thermal))
    self.button(8,252,65,30,self.label("上昇 +2" if boost else "上昇 +1","RISE +2" if boost else "RISE +1"),SUN if boost else TEAL)
    self.button(79,252,65,30,self.label("滑空","GLIDE"))
    self.button(150,252,65,30,self.label("下降","DIVE"))
@@ -221,11 +273,11 @@ class Game:
     self.center(132,self.label("次は自分の風に乗ろう。","NOW RIDE YOUR OWN WIND."))
     label=self.label("二度目の飛行","SECOND FLIGHT")
    elif self.screen=="win":
-    self.center(108,self.label("頂上に到達！","SUMMIT REACHED!"),GOLD)
+    self.center(108,self.label("全五面クリア！","ALL 5 CLEARED!") if self.level==4 else self.label("旗に到達！","FLAG REACHED!"),GOLD)
     self.center(132,self.label("風を使った回数 ","UPDRAFTS USED ")+str(self.boosts))
-    label=self.label("次の山" if self.level<2 else "もう一度","NEXT SUMMIT" if self.level<2 else "PLAY AGAIN")
+    label=self.label("次の山" if self.level<len(STAGES)-1 else "もう一度","NEXT SUMMIT" if self.level<len(STAGES)-1 else "PLAY AGAIN")
    else:
-    self.center(108,self.label("頂上には届かなかった。","NOT QUITE THE SUMMIT."),SUN)
+    self.center(108,self.label("条件を満たそう","CHECK THE OBJECTIVE") if self.y==STAGES[self.level][2] else self.label("旗に届かなかった","NOT QUITE THE FLAG"),SUN)
     self.center(132,self.label("風の使い方を変えよう。","TRY YOUR WIND ANOTHER WAY."))
     label=self.label("二度目を再挑戦","RETRY FLIGHT 2")
    self.button(24,254,176,34,label)
